@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGRI-OS Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+        import { getFirestore, doc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        
+        :root {
+            --glass: rgba(15, 23, 42, 0.6);
+            --glass-border: rgba(255, 255, 255, 0.12);
+            --emerald-glow: rgba(16, 185, 129, 0.4);
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #020617;
+            background: 
+                radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.08) 0%, transparent 40%),
+                radial-gradient(circle at 100% 100%, rgba(59, 130, 246, 0.08) 0%, transparent 40%),
+                #020617;
+            background-attachment: fixed;
+            overflow-x: hidden;
+            margin: 0;
+            scroll-behavior: smooth;
+        }
+
+        #particle-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .liquid-glass {
+            background: var(--glass);
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .liquid-glass::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                90deg,
+                transparent,
+                rgba(255, 255, 255, 0.05),
+                transparent
+            );
+            transition: 0.5s;
+        }
+
+        .liquid-glass:hover::before {
+            left: 100%;
+        }
+
+        .glow-emerald { box-shadow: 0 0 20px var(--emerald-glow); }
+        
+        .animate-liquid {
+            animation: liquid-move 10s infinite alternate;
+        }
+
+        @keyframes liquid-move {
+            0% { border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; }
+            50% { border-radius: 30% 60% 70% 40% / 50% 60% 30% 60%; }
+            100% { border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; }
+        }
+
+        .chart-container canvas {
+            filter: drop-shadow(0 0 10px rgba(16, 185, 129, 0.1));
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: #020617; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        #time_is_span {
+            font-family: 'Plus Jakarta Sans', monospace !important;
+            font-weight: 800 !important;
+            color: #60a5fa !important;
+        }
+
+        .ai-loading-dots::after {
+            content: '.';
+            animation: dots 1.5s steps(5, end) infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60% { content: '...'; }
+            80%, 100% { content: ''; }
+        }
+
+        /* Chatbot UI Styles */
+        #bot-messages::-webkit-scrollbar { width: 3px; }
+        .bot-bubble {
+            background: rgba(16, 185, 129, 0.1);
+            border-left: 2px solid #10b981;
+            padding: 10px 14px;
+            border-radius: 0 12px 12px 12px;
+            font-size: 0.75rem;
+            color: #cbd5e1;
+            max-width: 85%;
+        }
+        .user-bubble {
+            background: rgba(59, 130, 246, 0.1);
+            border-right: 2px solid #3b82f6;
+            padding: 10px 14px;
+            border-radius: 12px 0 12px 12px;
+            font-size: 0.75rem;
+            color: #e2e8f0;
+            max-width: 85%;
+            margin-left: auto;
+        }
+        
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        .glow-green {
+            box-shadow: 0 0 20px rgba(52, 211, 153, 0.2);
+        }
+
+        @keyframes scanline {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100%); }
+        }
+
+        .scanline {
+            width: 100%;
+            height: 2px;
+            background: linear-gradient(to right, transparent, rgba(52, 211, 153, 0.5), transparent);
+            position: absolute;
+            animation: scanline 8s linear infinite;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .cooldown-timer {
+            transition: width 0.1s linear;
+        }
+
+        .protocol-btn {
+            @apply flex flex-col items-center justify-center p-4 rounded-2xl transition-all duration-300 border disabled:opacity-20 disabled:cursor-not-allowed active:scale-95;
+        }
+    </style>
+</head>
+<body class="text-slate-200 p-4 md:p-8 min-h-screen">
+    <canvas id="particle-canvas"></canvas>
+
+    <div class="fixed top-[-10%] left-[-10%] w-[40%] h-[40%] bg-emerald-500/5 blur-[120px] rounded-full"></div>
+    <div class="fixed bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-blue-500/5 blur-[120px] rounded-full"></div>
+
+    <div class="max-w-6xl mx-auto relative z-10">
+        <!-- Section 1: merge1.html content -->
+        <div id="section1" class="min-h-screen flex flex-col justify-center">
+            <header class="mb-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div>
+                    <div class="flex items-center gap-3 mb-2">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 tracking-widest uppercase">Telemetry System</span>
+                    </div>
+                    <h1 class="text-5xl font-extrabold text-white tracking-tighter flex items-center gap-4">
+                        <div class="relative">
+                            <div class="w-4 h-4 bg-emerald-500 rounded-full animate-pulse glow-emerald"></div>
+                            <div class="absolute inset-0 w-4 h-4 bg-emerald-400 rounded-full animate-ping opacity-25"></div>
+                        </div>
+                        AGRI-OS <span class="bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-blue-500 uppercase">Live</span>
+                    </h1>
+                    <p class="text-slate-500 mt-2 flex items-center gap-2 text-sm font-medium">
+                        <i data-lucide="zap" class="w-4 h-4 text-yellow-500/70"></i> 
+                        Core Node: <span class="text-slate-300 font-mono">3254588</span>
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-4 bg-slate-900/40 p-2 rounded-2xl border border-white/5 backdrop-blur-md">
+                    <button onclick="clearGraph()" class="px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl hover:bg-red-500/10 hover:border-red-500/50 transition-all text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-red-400 flex items-center gap-2">
+                        <i data-lucide="eraser" class="w-3.5 h-3.5"></i> Clear Cache
+                    </button>
+                    <div class="h-8 w-[1px] bg-white/5"></div>
+                    <div class="text-right px-2 min-w-[80px]">
+                        <p class="text-[10px] text-slate-500 uppercase font-black tracking-[0.2em]">Last Sync</p>
+                        <p id="lastUpdate" class="text-sm text-emerald-400 font-mono font-bold italic">--:--:--</p>
+                    </div>
+                    <div class="h-8 w-[1px] bg-white/5"></div>
+                    <div class="text-right px-2 min-w-[100px]">
+                        <p class="text-[10px] text-slate-500 uppercase font-black tracking-[0.2em]">Live Clock</p>
+                        <div id="liveClock" class="text-sm min-h-[1.25rem]">
+                            <span id="time_is_span" class="font-mono font-bold text-blue-400 italic tracking-tight">00:00:00</span>
+                        </div>
+                    </div>
+                    <button onclick="fetchData()" id="refreshBtn" class="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl hover:bg-emerald-500/20 transition-all shadow-lg disabled:opacity-50">
+                        <i data-lucide="refresh-cw" id="refreshIcon" class="w-5 h-5 text-emerald-500"></i>
+                    </button>
+                </div>
+            </header>
+
+            <div id="errorAlert" class="hidden mb-8 bg-red-950/40 border border-red-500/30 p-4 rounded-2xl text-red-200 flex items-center gap-3 backdrop-blur-xl">
+                <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+                <p id="errorMessage" class="text-sm font-semibold"></p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+                <!-- Ambient Temp -->
+                <div class="liquid-glass rounded-[2rem] p-8 transition-all hover:-translate-y-2 group">
+                    <div class="absolute top-[-20%] right-[-10%] w-32 h-32 bg-orange-500/5 blur-3xl group-hover:bg-orange-500/10 transition-all"></div>
+                    <div class="flex justify-between items-start mb-6">
+                        <div class="p-4 rounded-2xl bg-gradient-to-br from-orange-500/20 to-orange-600/5 border border-orange-500/20 shadow-inner">
+                            <i data-lucide="thermometer" class="text-orange-400 w-7 h-7"></i>
+                        </div>
+                        <span class="text-slate-500 text-[10px] font-bold uppercase tracking-[0.3em]">Field 01</span>
+                    </div>
+                    <h3 class="text-slate-400 text-xs font-bold uppercase tracking-widest mb-1">Ambient Temp</h3>
+                    <div class="flex items-baseline gap-3">
+                        <span id="field1" class="text-5xl font-black text-white tracking-tighter">--</span>
+                        <span class="text-orange-500/70 font-black text-xl italic">°C</span>
+                    </div>
+                </div>
+
+                <!-- Humidity -->
+                <div class="liquid-glass rounded-[2rem] p-8 transition-all hover:-translate-y-2 group">
+                    <div class="absolute top-[-20%] right-[-10%] w-32 h-32 bg-blue-500/5 blur-3xl group-hover:bg-blue-500/10 transition-all"></div>
+                    <div class="flex justify-between items-start mb-6">
+                        <div class="p-4 rounded-2xl bg-gradient-to-br from-blue-500/20 to-blue-600/5 border border-blue-500/20 shadow-inner">
+                            <i data-lucide="droplets" class="text-blue-400 w-7 h-7"></i>
+                        </div>
+                        <span class="text-slate-500 text-[10px] font-bold uppercase tracking-widest text-slate-300">Field 02</span>
+                    </div>
+                    <h3 class="text-slate-400 text-xs font-bold uppercase tracking-widest mb-1">Humidity</h3>
+                    <div class="flex items-baseline gap-3">
+                        <span id="field2" class="text-5xl font-black text-white tracking-tighter">--</span>
+                        <span class="text-blue-500/70 font-black text-xl italic">%</span>
+                    </div>
+                </div>
+
+                <!-- VPD Index -->
+                <div class="liquid-glass rounded-[2rem] p-8 transition-all hover:-translate-y-2 group">
+                    <div class="absolute top-[-20%] right-[-10%] w-32 h-32 bg-purple-500/5 blur-3xl group-hover:bg-purple-500/10 transition-all"></div>
+                    <div class="flex justify-between items-start mb-6">
+                        <div class="p-4 rounded-2xl bg-gradient-to-br from-purple-500/20 to-purple-600/5 border border-purple-500/20 shadow-inner">
+                            <i data-lucide="wind" class="text-purple-400 w-7 h-7"></i>
+                        </div>
+                        <span class="text-slate-500 text-[10px] font-bold uppercase tracking-[0.3em]">Field 03</span>
+                    </div>
+                    <h3 class="text-slate-400 text-xs font-bold uppercase tracking-widest mb-1">VPD Index</h3>
+                    <div class="flex items-baseline gap-3">
+                        <span id="field3" class="text-5xl font-black text-white tracking-tighter">--</span>
+                        <span class="text-purple-500/70 font-black text-xl italic">kPa</span>
+                    </div>
+                </div>
+
+                <!-- Atmospheric -->
+                <div class="liquid-glass rounded-[2rem] p-8 transition-all hover:-translate-y-2 group">
+                    <div class="absolute top-[-20%] right-[-10%] w-32 h-32 bg-emerald-500/5 blur-3xl group-hover:bg-emerald-500/10 transition-all"></div>
+                    <div class="flex justify-between items-start mb-6">
+                        <div class="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-emerald-600/5 border border-emerald-500/20 shadow-inner">
+                            <i data-lucide="gauge" class="text-emerald-400 w-7 h-7"></i>
+                        </div>
+                        <span class="text-slate-500 text-[10px] font-bold uppercase tracking-[0.3em]">Field 04</span>
+                    </div>
+                    <h3 class="text-slate-400 text-xs font-bold uppercase tracking-widest mb-1">Atmospheric</h3>
+                    <div class="flex items-baseline gap-3">
+                        <span id="field4" class="text-5xl font-black text-white tracking-tighter">--</span>
+                        <span class="text-emerald-500/70 font-black text-xl italic">kPa</span>
+                    </div>
+                </div>
+
+                <!-- Luminous Flux -->
+                <div class="liquid-glass rounded-[2rem] p-8 transition-all hover:-translate-y-2 group">
+                    <div class="absolute top-[-20%] right-[-10%] w-32 h-32 bg-yellow-500/5 blur-3xl group-hover:bg-yellow-500/10 transition-all"></div>
+                    <div class="flex justify-between items-start mb-6">
+                        <div class="p-4 rounded-2xl bg-gradient-to-br from-yellow-500/20 to-yellow-600/5 border border-yellow-500/20 shadow-inner">
+                            <i data-lucide="sun" class="text-yellow-400 w-7 h-7"></i>
+                        </div>
+                        <span class="text-slate-500 text-[10px] font-bold uppercase tracking-[0.3em]">Field 05</span>
+                    </div>
+                    <h3 class="text-slate-400 text-xs font-bold uppercase tracking-widest mb-1">Luminous Flux</h3>
+                    <div class="flex items-baseline gap-3">
+                        <span id="field5" class="text-5xl font-black text-white tracking-tighter">--</span>
+                        <span class="text-yellow-500/70 font-black text-xl italic">Lux</span>
+                    </div>
+                </div>
+
+                <!-- AI Neural Engine (Modified with Analyze Button) -->
+                <div class="liquid-glass rounded-[2rem] p-8 flex flex-col justify-center relative shadow-2xl group border-emerald-500/30">
+                    <div class="absolute -top-10 -left-10 w-40 h-40 bg-emerald-500/10 animate-liquid blur-xl"></div>
+                    <div class="relative z-10">
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="w-1.5 h-1.5 rounded-full bg-emerald-400"></div>
+                            <h3 class="text-emerald-400 font-black text-xs uppercase tracking-[0.2em]">Neural Engine Active</h3>
+                        </div>
+                        <p class="text-slate-400 text-sm leading-relaxed mb-6">
+                            System functioning at <span class="text-white font-bold">99.8%</span> efficiency. Adaptive relay logic enabled for MKR-1010.
+                        </p>
+                        <div class="flex flex-col gap-2">
+                            <button onclick="analyzeData()" id="analyzeBtn" class="w-full flex items-center justify-center gap-3 px-5 py-3 rounded-xl bg-emerald-500 text-slate-900 text-xs font-black uppercase tracking-widest hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed">
+                                <i data-lucide="brain-circuit" class="w-4 h-4"></i> 
+                                <span id="analyzeBtnText">Analyze Neural Matrix</span>
+                            </button>
+                            <a href="https://thingspeak.com/channels/3254588" target="_blank" class="w-full flex items-center justify-between px-5 py-2 rounded-xl bg-white/5 border border-white/10 text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:bg-white/10 transition-all group/link">
+                                Intelligence Source <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 group-hover/link:translate-x-1 group-hover/link:-translate-y-1 transition-transform"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI Insight Panel (New Section) -->
+            <div id="aiInsightPanel" class="hidden mb-10 transition-all">
+                <div class="liquid-glass rounded-[2rem] border-emerald-500/20 p-8 shadow-2xl relative overflow-hidden">
+                    <div class="absolute top-0 right-0 p-4">
+                        <button onclick="document.getElementById('aiInsightPanel').classList.add('hidden')" class="text-slate-500 hover:text-white transition-colors">
+                            <i data-lucide="x" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                    <div class="flex items-start gap-6">
+                        <div class="hidden md:block p-4 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                            <i data-lucide="bot" class="text-emerald-400 w-8 h-8"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center gap-3 mb-2">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20 tracking-widest uppercase">AI Synthesis</span>
+                                <span id="analysisTime" class="text-[10px] text-slate-500 font-mono">T+0.00s</span>
+                            </div>
+                            <h2 class="text-xl font-bold text-white mb-4">Neural Data Interpretation</h2>
+                            <div id="aiResponseContent" class="text-slate-300 text-sm leading-relaxed space-y-4">
+                                <!-- AI Content Populated Here -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="max-w-6xl mx-auto mb-16">
+                <div class="liquid-glass rounded-[2.5rem] p-8 md:p-10 shadow-3xl border-white/5">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between mb-10 gap-6">
+                        <div>
+                            <h2 class="text-2xl font-black text-white flex items-center gap-4">
+                                <i data-lucide="line-chart" class="text-emerald-400 w-8 h-8"></i>
+                                Environmental Matrix
+                            </h2>
+                            <p class="text-slate-500 text-sm font-medium mt-1">Spatiotemporal data visualization</p>
+                        </div>
+                        <div class="flex flex-wrap gap-4">
+                            <div class="px-4 py-2 rounded-xl bg-white/5 border border-white/5 flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-orange-500 shadow-[0_0_10px_#f97316]"></div>
+                                <span class="text-[10px] font-black uppercase tracking-widest text-slate-300">Temp</span>
+                            </div>
+                            <div class="px-4 py-2 rounded-xl bg-white/5 border border-white/5 flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-blue-500 shadow-[0_0_10px_#3b82f6]"></div>
+                                <span class="text-[10px] font-black uppercase tracking-widest text-slate-300">Humid</span>
+                            </div>
+                            <div class="px-4 py-2 rounded-xl bg-white/5 border border-white/5 flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-purple-500 shadow-[0_0_10px_#a855f7]"></div>
+                                <span class="text-[10px] font-black uppercase tracking-widest text-slate-300">VPD</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="h-[450px] w-full chart-container">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- NEW CHATBOT AT THE END -->
+            <div class="max-w-md mx-auto mb-20 relative">
+                <div class="liquid-glass rounded-3xl p-6 border-emerald-500/20 shadow-2xl overflow-hidden flex flex-col h-[420px]">
+                    <div class="flex items-center gap-3 mb-4 border-b border-white/5 pb-4">
+                        <div class="p-2 rounded-lg bg-emerald-500/10">
+                            <i data-lucide="message-square" class="text-emerald-400 w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-xs font-black uppercase tracking-widest text-white">Bot Intelligence</h3>
+                            <p class="text-[10px] text-emerald-500/70 font-bold">Neural Uplink Active</p>
+                        </div>
+                    </div> 
+
+                    <div id="bot-messages" class="flex-1 overflow-y-auto space-y-4 mb-4 pr-2 custom-scrollbar">
+                        <div class="bot-bubble">Hello! I am the AGRI-OS Assistant. To provide a precision result, please tell me: **What type of plant** are you growing?</div>
+                    </div>
+
+                    <div class="flex gap-2">
+                        <input type="text" id="bot-input" placeholder="Enter response..." class="flex-1 bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-xs focus:outline-none focus:border-emerald-500/50 text-white placeholder-slate-600">
+                        <button onclick="handleBotResponse()" class="p-2.5 bg-emerald-500 rounded-xl hover:bg-emerald-400 transition-all text-slate-900 shadow-lg shadow-emerald-500/20">
+                            <i data-lucide="send" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="pb-12 text-center">
+                <div class="inline-block px-6 py-2 rounded-full bg-white/5 border border-white/5 text-[10px] font-black tracking-[0.4em] uppercase text-slate-500">
+                    AGRI-OS // Advanced Agriculture Operating System v2.0
+                </div>
+            </footer>
+        </div>
+
+        <!-- Section 2: merge2.html content -->
+        <div id="section2" class="min-h-screen flex flex-col justify-center">
+            <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 relative z-10">
+                <!-- Sidebar Info -->
+                <div class="lg:col-span-4 flex flex-col space-y-6">
+                    <div class="glass-panel p-6 rounded-[2rem]">
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-10 h-10 bg-emerald-500 rounded-lg flex items-center justify-center shadow-[0_0_15px_rgba(16,185,129,0.5)]">
+                                <svg class="w-6 h-6 text-slate-900" fill="currentColor" viewBox="0 0 20 20"><path d="M11 17a1 1 0 01-1-1v-2.17l-1.17 1.17a1 1 0 01-1.42-1.42l3-3a1 1 0 011.42 0l3 3a1 1 0 01-1.42 1.42L12 13.83V16a1 1 0 01-1 1zM7 9a1 1 0 01-1-1V5.83L4.83 7a1 1 0 01-1.42-1.42l3-3a1 1 0 011.42 0l3 3a1 1 0 01-1.42 1.42L8 5.83V8a1 1 0 01-1 1z"></path></svg>
+                            </div>
+                            <h1 class="text-3xl font-extrabold tracking-tighter text-white">AGRONAUTS<span class="text-emerald-500">.</span></h1>
+                        </div>
+                        <p class="text-slate-400 text-sm leading-relaxed mb-6">
+                            Advanced Hydroponic Automation Interface. Real-time satellite-synced command protocols.
+                        </p>
+
+                        <div class="space-y-4">
+                            <div class="bg-slate-950/50 p-4 rounded-2xl flex items-center gap-4 border border-white/5">
+                                <div id="status-dot" class="w-3 h-3 rounded-full bg-yellow-500 shadow-[0_0_10px_rgba(234,179,8,0.5)] transition-all duration-500"></div>
+                                <div>
+                                    <p class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Cloud Connection</p>
+                                    <p id="status-text" class="text-sm font-medium text-slate-300">Establishing...</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-slate-950/50 p-4 rounded-2xl border border-emerald-500/20">
+                                <p class="text-[10px] uppercase tracking-widest text-emerald-500 font-bold mb-1">Global Command State</p>
+                                <div id="global-command-display" class="text-xl font-black font-mono tracking-tighter text-white uppercase">
+                                    STANDBY
+                                </div>
+                            </div>
+                        </div>
+                    </div> 
+
+                    <div id="user-info" class="opacity-0 transition-opacity px-1">
+                        <p class="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Operator UUID</p>
+                        <p id="user-id" class="text-xs font-mono text-emerald-500/80 break-all">...</p>
+                    </div>
+                </div>
+
+                <!-- Main Controller -->
+                <div class="lg:col-span-8 space-y-6">
+                    <div class="glass-panel rounded-[2.5rem] p-6 md:p-10 glow-green overflow-hidden relative">
+                        <div id="lock-overlay" class="hidden absolute inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex flex-col items-center justify-center text-center p-6">
+                            <div class="mb-6 relative">
+                                <div class="w-20 h-20 border-4 border-emerald-500/20 rounded-full animate-ping absolute inset-0"></div>
+                                <div class="w-20 h-20 border-4 border-emerald-500 rounded-full flex items-center justify-center">
+                                    <svg id="lock-icon" class="w-10 h-10 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                                </div>
+                            </div>
+                            <h3 id="lock-title" class="text-2xl font-bold text-white mb-1">Network Cooldown</h3>
+                            <p id="lock-desc" class="text-slate-400 text-sm mb-8">Synchronizing command buffers...</p>
+                            <div class="w-full max-w-xs h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                <div id="cooldown-progress" class="h-full bg-emerald-500 w-full cooldown-timer"></div>
+                            </div>
+                        </div>
+
+                        <h2 class="text-xs font-black tracking-[0.3em] uppercase text-emerald-500 mb-6 flex items-center gap-2">
+                            <span class="w-8 h-[1px] bg-emerald-500"></span>
+                            Operational Protocols
+                        </h2>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-10">
+                            <button id="btn-red" disabled class="protocol-btn bg-red-500/10 border-red-500/20 hover:bg-red-500/20 text-red-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Red Protocol</span>
+                            </button>
+
+                            <button id="btn-blue" disabled class="protocol-btn bg-blue-500/10 border-blue-500/20 hover:bg-blue-500/20 text-blue-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Blue Protocol</span>
+                            </button>
+
+                            <button id="btn-temp" disabled class="protocol-btn bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/20 text-rose-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Temperature</span>
+                            </button>
+
+                            <button id="btn-light" disabled class="protocol-btn bg-yellow-500/10 border-yellow-500/20 hover:bg-yellow-500/20 text-yellow-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Light Intensity</span>
+                            </button>
+
+                            <button id="btn-vpd" disabled class="protocol-btn bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/20 text-amber-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">VPD Scan</span>
+                            </button>
+
+                            <button id="btn-spectrum" disabled class="protocol-btn bg-purple-500/10 border-purple-500/20 hover:bg-purple-500/20 text-purple-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Spectrum</span>
+                            </button>
+
+                            <button id="btn-soil" disabled class="protocol-btn bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20 text-emerald-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Soil Data</span>
+                            </button>
+
+                            <button id="btn-atmos" disabled class="protocol-btn bg-sky-500/10 border-sky-500/20 hover:bg-sky-500/20 text-sky-400">
+                                <svg class="w-5 h-5 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path></svg>
+                                <span class="text-[10px] font-bold uppercase">Atmospheric</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="bg-slate-900/50 rounded-2xl p-6 border border-white/5 relative overflow-hidden group">
+                                <p class="text-[10px] uppercase font-bold tracking-widest text-slate-500 mb-1">Climate Telemetry</p>
+                                <div class="flex items-end gap-2">
+                                    <span id="temp-display" class="text-3xl font-black text-white">--.-</span>
+                                    <span class="text-lg text-rose-400 font-bold mb-1">°C</span>
+                                </div>
+                                <p id="humidity-display" class="text-xs text-slate-400 mt-2 font-mono">Relative Humidity: --%</p>
+                            </div>
+
+                            <div class="bg-slate-900/50 rounded-2xl p-6 border border-white/5 relative overflow-hidden group">
+                                <p class="text-[10px] uppercase font-bold tracking-widest text-slate-500 mb-1">Dew Point Calc</p>
+                                <div class="flex items-end gap-2">
+                                    <span id="dewpoint-display" class="text-3xl font-black text-white">--.-</span>
+                                    <span class="text-lg text-emerald-400 font-bold mb-1">°C DEW</span>
+                                </div>
+                                <p id="dewpoint-desc" class="text-xs text-slate-400 mt-2 font-mono">Environment Stable</p>
+                            </div>
+
+                            <div class="bg-slate-900/50 rounded-2xl p-6 border border-white/5 relative overflow-hidden group">
+                                <p class="text-[10px] uppercase font-bold tracking-widest text-slate-500 mb-1">Atmos Pressure</p>
+                                <div class="flex items-end gap-2">
+                                    <span id="pressure-display" class="text-3xl font-black text-white">---.-</span>
+                                    <span class="text-lg text-sky-400 font-bold mb-1">kPa</span>
+                                </div>
+                            </div>
+
+                            <div id="spectrum-box" class="bg-slate-900/50 rounded-2xl p-6 border border-white/5 relative overflow-hidden group">
+                                <p class="text-[10px] uppercase font-bold tracking-widest text-slate-500 mb-1">RGB Spectrum</p>
+                                <div class="flex gap-4 mt-2">
+                                    <div class="flex flex-col items-center">
+                                        <span id="r-val" class="text-sm font-bold text-red-500">0</span>
+                                        <div class="w-4 h-12 bg-slate-800 rounded-full relative overflow-hidden">
+                                            <div id="r-bar" class="absolute bottom-0 w-full bg-red-500 transition-all" style="height: 0%"></div>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-col items-center">
+                                        <span id="g-val" class="text-sm font-bold text-green-500">0</span>
+                                        <div class="w-4 h-12 bg-slate-800 rounded-full relative overflow-hidden">
+                                            <div id="g-bar" class="absolute bottom-0 w-full bg-green-500 transition-all" style="height: 0%"></div>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-col items-center">
+                                        <span id="b-val" class="text-sm font-bold text-blue-500">0</span>
+                                        <div class="w-4 h-12 bg-slate-800 rounded-full relative overflow-hidden">
+                                            <div id="b-bar" class="absolute bottom-0 w-full bg-blue-500 transition-all" style="height: 0%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-10 pt-8 border-t border-slate-800 flex items-center justify-between">
+                            <div class="flex gap-4">
+                                <div class="h-2 w-8 bg-emerald-500 rounded-full opacity-50"></div>
+                                <div class="h-2 w-8 bg-slate-700 rounded-full"></div>
+                            </div>
+                            <span class="text-[10px] font-bold text-slate-600 tracking-[0.3em] uppercase">Control Node: MKR-1010</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const channelId = "3254588";
+        const readApiKey = "YIPXD4IMUVM0MYR5";
+        const geminiApiKey = ""; // Provided by environment
+        let trendChart;
+        let lastFeeds = [];
+
+        const pCanvas = document.getElementById('particle-canvas');
+        const pCtx = pCanvas.getContext('2d');
+        let particles = [];
+        
+        function resizeCanvas() {
+            pCanvas.width = window.innerWidth;
+            pCanvas.height = window.innerHeight;
+        }
+
+        class Particle {
+            constructor() { this.reset(); }
+            reset() {
+                this.x = Math.random() * pCanvas.width;
+                this.y = Math.random() * pCanvas.height;
+                this.size = Math.random() * 2 + 0.5;
+                this.speedX = Math.random() * 0.5 - 0.25;
+                this.speedY = Math.random() * 0.5 - 0.25;
+                this.opacity = Math.random() * 0.3 + 0.1;
+            }
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+                if (this.x < 0 || this.x > pCanvas.width || this.y < 0 || this.y > pCanvas.height) this.reset();
+            }
+            draw() {
+                pCtx.fillStyle = `rgba(16, 185, 129, ${this.opacity})`;
+                pCtx.beginPath();
+                pCtx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                pCtx.fill();
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            const count = Math.floor((pCanvas.width * pCanvas.height) / 10000);
+            for (let i = 0; i < count; i++) particles.push(new Particle());
+        }
+
+        function animateParticles() {
+            pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
+            particles.forEach(p => { p.update(); p.draw(); });
+            requestAnimationFrame(animateParticles);
+        }
+
+        window.addEventListener('resize', () => { resizeCanvas(); initParticles(); });
+
+        function initChart() {
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            trendChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        { label: 'Temperature', data: [], borderColor: '#f97316', borderWidth: 4, tension: 0.45, pointRadius: 0, pointHoverRadius: 6, pointHoverBackgroundColor: '#f97316', pointHoverBorderColor: '#fff', pointHoverBorderWidth: 3, fill: false },
+                        { label: 'Humidity', data: [], borderColor: '#3b82f6', borderWidth: 4, tension: 0.45, pointRadius: 0, pointHoverRadius: 6, pointHoverBackgroundColor: '#3b82f6', pointHoverBorderColor: '#fff', pointHoverBorderWidth: 3, fill: false },
+                        { label: 'VPD Scan', data: [], borderColor: '#a855f7', borderWidth: 2, borderDash: [8, 5], tension: 0.45, pointRadius: 0, fill: false }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', titleFont: { family: 'Plus Jakarta Sans', size: 13, weight: 'bold' }, bodyFont: { family: 'Plus Jakarta Sans', size: 12 }, padding: 16, borderColor: 'rgba(255, 255, 255, 0.1)', borderWidth: 1, cornerRadius: 16, usePointStyle: true, boxPadding: 8 }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#64748b', font: { family: 'Plus Jakarta Sans', size: 10, weight: '600' }, maxTicksLimit: 6 }, border: { display: false } },
+                        y: { grid: { color: 'rgba(255, 255, 255, 0.03)', drawTicks: false }, ticks: { color: '#64748b', font: { family: 'Plus Jakarta Sans', size: 10, weight: '600' }, padding: 10 }, border: { display: false } }
+                    }
+                }
+            });
+        }
+
+        function clearGraph() {
+            trendChart.data.labels = [];
+            trendChart.data.datasets.forEach(dataset => dataset.data = []);
+            trendChart.update('active');
+        }
+
+        async function fetchData() {
+            const refreshIcon = document.getElementById('refreshIcon');
+            const errorAlert = document.getElementById('errorAlert');
+            const refreshBtn = document.getElementById('refreshBtn');
+            const lastUpdateEl = document.getElementById('lastUpdate');
+            refreshIcon.classList.add('animate-spin');
+            refreshBtn.disabled = true;
+            try {
+                const url = `https://api.thingspeak.com/channels/${channelId}/feeds.json?api_key=${readApiKey}&results=20`;
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('Uplink Interrupted');
+                const result = await response.json();
+                if (result.feeds && result.feeds.length > 0) {
+                    lastFeeds = result.feeds;
+                    const latest = result.feeds[result.feeds.length - 1];
+                    document.getElementById('field1').textContent = latest.field1 ? parseFloat(latest.field1).toFixed(1) : '--';
+                    document.getElementById('field2').textContent = latest.field2 ? Math.round(latest.field2) : '--';
+                    document.getElementById('field3').textContent = latest.field3 ? parseFloat(latest.field3).toFixed(2) : '--';
+                    document.getElementById('field4').textContent = latest.field4 ? parseFloat(latest.field4).toFixed(1) : '--';
+                    document.getElementById('field5').textContent = latest.field5 ? Math.round(latest.field5) : '--';
+                    
+                    const syncTime = new Date();
+                    const h = String(syncTime.getHours()).padStart(2, '0');
+                    const m = String(syncTime.getMinutes()).padStart(2, '0');
+                    const s = String(syncTime.getSeconds()).padStart(2, '0');
+                    lastUpdateEl.textContent = `${h}:${m}:${s}`;
+                    
+                    errorAlert.classList.add('hidden');
+                    const labels = result.feeds.map(f => {
+                        const date = new Date(f.created_at);
+                        const month = date.toLocaleDateString([], { month: 'short' });
+                        const day = date.toLocaleDateString([], { day: 'numeric' });
+                        const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+                        return `${month} ${day}, ${time}`;
+                    });
+                    trendChart.data.labels = labels;
+                    trendChart.data.datasets[0].data = result.feeds.map(f => parseFloat(f.field1));
+                    trendChart.data.datasets[1].data = result.feeds.map(f => parseFloat(f.field2));
+                    trendChart.data.datasets[2].data = result.feeds.map(f => parseFloat(f.field3));
+                    trendChart.update('none'); 
+                } else {
+                    throw new Error('Zero Data Payload Received');
+                }
+            } catch (err) {
+                errorAlert.classList.remove('hidden');
+                document.getElementById('errorMessage').textContent = `CRITICAL_ERROR: ${err.message}`;
+            } finally {
+                setTimeout(() => {
+                    refreshIcon.classList.remove('animate-spin');
+                    refreshBtn.disabled = false;
+                }, 800);
+            }
+        }
+
+        async function analyzeData() {
+            if (lastFeeds.length === 0) return;
+
+            const btn = document.getElementById('analyzeBtn');
+            const btnText = document.getElementById('analyzeBtnText');
+            const panel = document.getElementById('aiInsightPanel');
+            const content = document.getElementById('aiResponseContent');
+            const timer = document.getElementById('analysisTime');
+
+            btn.disabled = true;
+            btnText.className = "ai-loading-dots";
+            btnText.textContent = "Processing Matrix";
+            
+            panel.classList.remove('hidden');
+            content.innerHTML = '<p class="animate-pulse italic opacity-60">Scanning environment telemetry, calculating trends, and formulating neural response...</p>';
+            
+            const start = performance.now();
+
+            const latest = lastFeeds[lastFeeds.length - 1];
+            const dataContext = `
+                Current Telemetry:
+                - Temp: ${latest.field1}°C
+                - Humidity: ${latest.field2}%
+                - VPD: ${latest.field3} kPa
+                - Atmospheric Pressure: ${latest.field4} kPa
+                - Light: ${latest.field5} Lux
+                
+                History (Last 20 points avg):
+                - Avg Temp: ${(lastFeeds.reduce((a,b) => a + parseFloat(b.field1 || 0), 0) / lastFeeds.length).toFixed(2)}
+                - Avg Humid: ${(lastFeeds.reduce((a,b) => a + parseFloat(b.field2 || 0), 0) / lastFeeds.length).toFixed(2)}
+            `;
+
+            const prompt = `You are the AGRI-OS Neural Intelligence Engine. Analyze this crop environment data: ${dataContext}. 
+            Provide a concise, professional agricultural analysis in 3 short paragraphs:
+            1. Status assessment (How are the current levels for typical greenhouse crops?)
+            2. VPD & Transpiration logic (Analyze the Vapor Pressure Deficit impact)
+            3. Actionable recommendation (What should the grower do right now?)
+            Use professional but futuristic tone. Avoid markdown headers like #. Use bullet points if needed.`;
+
+            try {
+                let responseText = await callGeminiAI(prompt);
+                
+                const end = performance.now();
+                timer.textContent = `T+${((end - start)/1000).toFixed(2)}s`;
+                
+                content.innerHTML = responseText.split('\n').filter(p => p.trim()).map(p => `<p>${p}</p>`).join('');
+                lucide.createIcons();
+            } catch (error) {
+                content.innerHTML = `<p class="text-red-400">FAILED TO SYNC WITH NEURAL CORE: ${error.message}</p>`;
+            } finally {
+                btn.disabled = false;
+                btnText.className = "";
+                btnText.textContent = "Analyze Neural Matrix";
+            }
+        }
+
+        async function callGeminiAI(userQuery) {
+            const systemPrompt = "You are the AI brain of an advanced agricultural operating system called AGRI-OS. You provide high-precision environmental analysis.";
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${geminiApiKey}`;
+            
+            let retries = 5;
+            let delay = 1000;
+
+            while (retries > 0) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: userQuery }] }],
+                            systemInstruction: { parts: [{ text: systemPrompt }] }
+                        })
+                    });
+
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    
+                    const result = await response.json();
+                    return result.candidates?.[0]?.content?.parts?.[0]?.text || "No response received from Neural Core.";
+                } catch (error) {
+                    retries--;
+                    if (retries === 0) throw error;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // CHATBOT LOGIC
+        const PROXY_URL = "https://ai-cli-connect-stable.pages.dev/llamageneral";
+        const MODEL_NAME = "llama-3.1-8b-instant";
+        const MAX_RETRIES = 5;
+
+        let chatHistory = [
+            { role: "system", content: "You are a helpful AI assistant powered by Llama 3.1 8B, integrated into the AGRI-OS Dashboard. You provide agricultural insights and assist with general queries." }
+        ];
+
+        function addBotMessage(text) {
+            const container = document.getElementById('bot-messages');
+            const msg = document.createElement('div');
+            msg.className = 'bot-bubble';
+            msg.style.whiteSpace = 'pre-wrap';
+            msg.innerHTML = text;
+            container.appendChild(msg);
+            container.scrollTop = container.scrollHeight;
+            return msg;
+        }
+
+        function addUserMessage(text) {
+            const container = document.getElementById('bot-messages');
+            const msg = document.createElement('div');
+            msg.className = 'user-bubble';
+            msg.style.whiteSpace = 'pre-wrap';
+            msg.textContent = text;
+            container.appendChild(msg);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function fetchWithRetry(payload) {
+            for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+                try {
+                    const response = await fetch(PROXY_URL, {
+                        method: 'POST',
+                        mode: 'cors',
+                        headers: { 
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        const errorMsg = await response.text();
+                        throw new Error(`Proxy Error (${response.status}): ${errorMsg || 'No response'}`);
+                    }
+                    
+                    const data = await response.json();
+                    return data.choices?.[0]?.message?.content || "The model returned an empty response.";
+                } catch (error) {
+                    console.error(`Attempt ${attempt + 1} failed:`, error);
+                    if (attempt === MAX_RETRIES - 1) {
+                        throw new Error("Connection failed. Please check your network or CORS settings.");
+                    }
+                    const waitTime = Math.pow(2, attempt) * 1000;
+                    await new Promise(res => setTimeout(res, waitTime));
+                }
+            }
+        }
+
+        async function handleBotResponse() {
+            const input = document.getElementById('bot-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            input.value = '';
+            addUserMessage(text);
+            
+            // Refresh system context with live data and units
+            const latest = lastFeeds.length > 0 ? lastFeeds[lastFeeds.length - 1] : null;
+            const dataString = latest ? 
+                `Temp: ${latest.field1}°C, Humid: ${latest.field2}%, VPD: ${latest.field3}kPa, Press: ${latest.field4}kPa, Light: ${latest.field5}Lux` : 
+                "No live telemetry available.";
+            
+            chatHistory[0].content = `You are the AGRI-OS Neural Intelligence Engine. Integrated into the dashboard. 
+            Live Telemetry Context: ${dataString}. 
+            Units: Temperature (°C), Humidity (%), VPD (kPa), Atmospheric Pressure (kPa), Luminous Flux (Lux). 
+            Provide concise, professional agricultural advice based on this data when relevant.`;
+
+            chatHistory.push({ role: "user", content: text });
+
+            const loadingMsg = addBotMessage("Thinking...");
+            loadingMsg.classList.add('ai-loading-dots');
+
+            try {
+                const aiResponse = await fetchWithRetry({
+                    model: MODEL_NAME,
+                    messages: chatHistory,
+                    stream: false
+                });
+                
+                loadingMsg.classList.remove('ai-loading-dots');
+                loadingMsg.innerHTML = aiResponse;
+                chatHistory.push({ role: "assistant", content: aiResponse });
+
+            } catch (error) {
+                loadingMsg.classList.remove('ai-loading-dots');
+                loadingMsg.textContent = `⚠️ ${error.message}`;
+                console.error('Final Chat Error:', error);
+            }
+        }
+
+        // Enter key for bot
+        document.getElementById('bot-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') handleBotResponse();
+        });
+
+        function syncClock() {
+            const clockEl = document.getElementById('time_is_span');
+            if (!clockEl) return;
+            
+            const now = new Date();
+            const h = String(now.getHours()).padStart(2, '0');
+            const m = String(now.getMinutes()).padStart(2, '0');
+            const s = String(now.getSeconds()).padStart(2, '0');
+            
+            clockEl.textContent = `${h}:${m}:${s}`;
+            
+            const msToNextSecond = 1000 - now.getMilliseconds();
+            setTimeout(syncClock, msToNextSecond);
+        }
+
+        window.onload = function () {
+            resizeCanvas();
+            initParticles();
+            animateParticles();
+            initChart();
+            fetchData();
+            syncClock();
+            lucide.createIcons();
+            setInterval(fetchData, 30000);
+        };
+    </script>
+    
+    <!-- Section 2 Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+        import { getFirestore, doc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCCx0UKQeYKOcNooAGzaaKvU-U_l3mDDo8",
+            authDomain: "agronauts-c8284.firebaseapp.com",
+            projectId: "agronauts-c8284",
+            storageBucket: "agronauts-c8284.firebasestorage.app",
+            messagingSenderId: "392419323380",
+            appId: "1:392419323380:web:f51ada00f23f529130dda1"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'agronauts-main';
+        const commandDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'controls', 'state');
+
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const userIdSpan = document.getElementById('user-id');
+        const userInfoDiv = document.getElementById('user-info');
+        const globalCommandDisplay = document.getElementById('global-command-display');
+        const lockOverlay = document.getElementById('lock-overlay');
+        const cooldownProgress = document.getElementById('cooldown-progress');
+
+        const displays = {
+            temp: document.getElementById('temp-display'),
+            hum: document.getElementById('humidity-display'),
+            dew: document.getElementById('dewpoint-display'),
+            dewDesc: document.getElementById('dewpoint-desc'),
+            pressure: document.getElementById('pressure-display'),
+            rVal: document.getElementById('r-val'),
+            gVal: document.getElementById('g-val'),
+            bVal: document.getElementById('b-val'),
+            rBar: document.getElementById('r-bar'),
+            gBar: document.getElementById('g-bar'),
+            bBar: document.getElementById('b-bar')
+        };
+
+        const buttons = {
+            red: document.getElementById('btn-red'),
+            blue: document.getElementById('btn-blue'),
+            temp: document.getElementById('btn-temp'),
+            light: document.getElementById('btn-light'),
+            vpd: document.getElementById('btn-vpd'),
+            spectrum: document.getElementById('btn-spectrum'),
+            soil: document.getElementById('btn-soil'),
+            atmos: document.getElementById('btn-atmos')
+        };
+
+        let isLocallyLocked = false;
+        const COOLDOWN_MS = 2500;
+
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userIdSpan.innerText = user.uid;
+                userInfoDiv.style.opacity = "1";
+                statusText.innerText = "Syncing...";
+                initSync();
+            } else {
+                signInAnonymously(auth).catch(() => { statusText.innerText = "Offline"; });
+            }
+        });
+
+        async function initSync() {
+            try {
+                await setDoc(commandDocRef, { status: "ACTIVE" }, { merge: true });
+                statusText.innerText = "Cloud Active";
+                statusDot.className = "w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]";
+                Object.values(buttons).forEach(btn => btn.disabled = false);
+
+                onSnapshot(commandDocRef, (snap) => {
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        globalCommandDisplay.innerText = data.currentCommand || 'READY';
+                        
+                        if(data.temperature) displays.temp.innerText = parseFloat(data.temperature).toFixed(1);
+                        if(data.humidity) displays.hum.innerText = `Relative Humidity: ${parseInt(data.humidity)}%`;
+                        if(data.pressure) displays.pressure.innerText = parseFloat(data.pressure).toFixed(1);
+                        
+                        if(data.temperature && data.humidity) {
+                            const t = parseFloat(data.temperature);
+                            const h = parseFloat(data.humidity);
+                            const alpha = ((17.27 * t) / (237.7 + t)) + Math.log(h/100.0);
+                            const dew = (237.7 * alpha) / (17.27 - alpha);
+                            displays.dew.innerText = dew.toFixed(1);
+                            displays.dewDesc.innerText = t - dew < 3 ? "WARNING: CONDENSATION" : "ENVIRONMENT STABLE";
+                        }
+
+                        if(data.spectrum) {
+                            const {r, g, b} = data.spectrum;
+                            displays.rVal.innerText = r;
+                            displays.gVal.innerText = g;
+                            displays.bVal.innerText = b;
+                            displays.rBar.style.height = `${Math.min(100, (r/255)*100)}%`;
+                            displays.gBar.style.height = `${Math.min(100, (g/255)*100)}%`;
+                            displays.bBar.style.height = `${Math.min(100, (b/255)*100)}%`;
+                        }
+                    }
+                });
+            } catch (err) { 
+                console.error("Firebase Error:", err);
+                statusText.innerText = "Offline";
+            }
+        }
+
+        async function sendCommand(cmd) {
+            if (isLocallyLocked) return;
+            isLocallyLocked = true;
+            lockOverlay.classList.remove('hidden');
+            let start = Date.now();
+            let timer = setInterval(() => {
+                let elapsed = Date.now() - start;
+                cooldownProgress.style.width = (100 - (elapsed/COOLDOWN_MS*100)) + '%';
+                if (elapsed >= COOLDOWN_MS) {
+                    clearInterval(timer);
+                    isLocallyLocked = false;
+                    lockOverlay.classList.add('hidden');
+                }
+            }, 30);
+
+            try {
+                await setDoc(commandDocRef, {
+                    currentCommand: cmd,
+                    updatedAt: new Date().toISOString()
+                }, { merge: true });
+            } catch (e) {
+                console.error("Firebase Error:", e);
+            }
+        }
+
+        buttons.red.onclick = () => sendCommand('RED_PROTOCOL');
+        buttons.blue.onclick = () => sendCommand('BLUE_PROTOCOL');
+        buttons.temp.onclick = () => sendCommand('TEMP_SCAN');
+        buttons.light.onclick = () => sendCommand('LIGHT_SCAN');
+        buttons.vpd.onclick = () => sendCommand('VPD_ANALYSIS');
+        buttons.spectrum.onclick = () => sendCommand('RGB_SPECTRUM');
+        buttons.soil.onclick = () => sendCommand('SOIL_MOISTURE');
+        buttons.atmos.onclick = () => sendCommand('PRESSURE_SCAN');
+    </script>
+</body>
+</html>
