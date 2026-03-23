@@ -59,7 +59,7 @@ export async function onRequest(context) {
       if (humidity < 50) {
         updateParams += "&field7=1"; // Turn on Pump/Mister
         actions.push("Low Humidity! Activating Misters.");
-      } else if (humidity > 75) {
+      } else if (humidity > 75) {   
         updateParams += "&field7=0";
         actions.push("Humidity Optimal. Misters Off.");
       }
